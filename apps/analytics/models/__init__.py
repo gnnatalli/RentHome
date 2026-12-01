@@ -1,2 +1,7 @@
+from .listing_view_history import ListingViewHistory
 from .search_history import SearchHistory
-from .property_view import PropertyView
+
+__all__ = [
+    'ListingViewHistory',
+    'SearchHistory',
+]

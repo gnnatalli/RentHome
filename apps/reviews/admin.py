@@ -6,7 +6,7 @@ from .models import Review
 @admin.register(Review)
 class ReviewAdmin(admin.ModelAdmin):
     list_display = (
-        'property',
+        'listing',
         'author',
         'rating',
         'booking',
@@ -17,7 +17,7 @@ class ReviewAdmin(admin.ModelAdmin):
         'created_at')
 
     search_fields = (
-        'property__title',
+        'listing__title',
         'author__username',
         'author__email',
         'comment',

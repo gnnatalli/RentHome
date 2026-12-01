@@ -1,24 +1,32 @@
-from django.db import models
 from django.contrib.auth.models import AbstractUser
-
+from django.db import models
+from django.db.models.functions import Lower
 
 class User(AbstractUser):
-
-    user_type = models.CharField(
-        max_length=20,
-        choices=[
-            ('tetant', 'Teatant'),
-            ('landlord', 'Landlord'),
-        ],
-        default='tetant',
-        verbose_name='User type'
+    email = models.EmailField(
+            unique=True,
+            verbose_name='Email address',
     )
+
+    USERNAME_FIELD = 'email'
+    REQUIRED_FIELDS = ['username']
 
     class Meta:
         db_table = 'users'
         verbose_name = 'User'
         verbose_name_plural = 'Users'
-        ordering = ['username']
+        ordering = ['email']
+        constraints = [
+            models.UniqueConstraint(
+                Lower('email'),
+                name='uq_user_email_lower',
+            ),
+        ]
 
-    def __str__(self):
-        return f'{self.username} ({self.get_user_type_display()})'
+    def save(self, *args, **kwargs):
+        if self.email:
+            self.email = self.email.strip().lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return self.email

@@ -49,7 +49,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'apps.users.apps.UsersConfig',
-    'apps.properties.apps.PropertiesConfig',
+    'apps.listings.apps.PropertiesConfig',
     'apps.bookings.apps.BookingsConfig',
     'apps.reviews.apps.ReviewsConfig',
     'apps.analytics.apps.AnalyticsConfig',
