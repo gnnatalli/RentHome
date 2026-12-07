@@ -1,22 +1,22 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Q
+from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import serializers
 
 from apps.bookings.choices import BookingStatus
 from apps.bookings.constants.booking_constants import ALLOWED_STATUS_TRANSITIONS
 from apps.bookings.models import Booking
-from apps.listings.models import Listing, listing
+from apps.listings.models import Listing
 
 
 class BookingListSerializer(serializers.ModelSerializer):
-    listing_title = serializers.CharField(source='listing.listing', read_only=True)
+    listing_title = serializers.CharField(source='listing.title', read_only=True)
     listing_city = serializers.CharField(source='listing.city', read_only=True)
     tenant_email = serializers.EmailField(source='tenant.email', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
-    night_count = serializers.SerializerMethodField()
+    nights_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -36,24 +36,9 @@ class BookingListSerializer(serializers.ModelSerializer):
             'status_display',
             'created_at',
         ]
-        read_only_fields = [
-            'id',
-            'listing',
-            'listing_title',
-            'listing_city',
-            'tenant',
-            'tenant_email',
-            'start_date',
-            'end_date',
-            'nights_count',
-            'guests_count',
-            'total_price',
-            'status',
-            'status_display',
-            'created_at',
-        ]
+        read_only_fields = fields
 
-    def get_night_count(self, obj: Booking) -> int:
+    def get_nights_count(self, obj: Booking) -> int:
         if not obj.start_date or not obj.end_date:
             return 0
         return max((obj.end_date - obj.start_date).days, 0)
@@ -66,7 +51,7 @@ class BookingDetailSerializer(serializers.ModelSerializer):
     tenant_email = serializers.EmailField(source='tenant.email', read_only=True)
     tenant_username = serializers.CharField(source='tenant.username', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
-    night_count = serializers.SerializerMethodField()
+    nights_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Booking
@@ -91,29 +76,9 @@ class BookingDetailSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        read_only_fields = [
-            'id',
-            'listing',
-            'listing_title',
-            'listing_city',
-            'listing_address',
-            'tenant',
-            'tenant_email',
-            'tenant_username',
-            'start_date',
-            'end_date',
-            'nights_count',
-            'guests_count',
-            'total_price',
-            'status',
-            'status_display',
-            'cancellation_reason',
-            'cancelled_at',
-            'created_at',
-            'updated_at',
-        ]
+        read_only_fields = fields
 
-    def get_night_count(self, obj: Booking) -> int:
+    def get_nights_count(self, obj: Booking) -> int:
         if not obj.start_date or not obj.end_date:
             return 0
         return max((obj.end_date - obj.start_date).days, 0)
@@ -147,7 +112,7 @@ class BookingCreateSerializer(serializers.ModelSerializer):
         start_date = attrs['start_date']
         end_date = attrs['end_date']
 
-        if user and user.is_authenticated and listing.owner_id != user.id:
+        if user and user.is_authenticated and listing.owner_id == user.id:
             raise serializers.ValidationError(
                 {'listing': 'You cannot book your own listing.'}
             )
@@ -185,13 +150,17 @@ class BookingCreateSerializer(serializers.ModelSerializer):
 
         if user and user.is_authenticated:
             validated_data['tenant'] = user
-            if user and user.is_authenticated:
-                validated_data['tenant'] = user
-            elif 'tenant' not in validated_data:
-                raise serializers.ValidationError({'tenant': 'Authenticated tenant is required.'})
+        elif 'tenant' not in validated_data:
+            raise serializers.ValidationError({'tenant': 'Authenticated tenant is required.'})
 
-            validated_data.setdefaut('status', BookingStatus.PENDING)
+        validated_data.setdefault('status', BookingStatus.PENDING)
+
+        try:
             return Booking.objects.create(**validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {'non_field_errors': ['Could not create booking due to a data conflict.']}
+            ) from exc
 
 
 class BookingStatusSerializer(serializers.ModelSerializer):
@@ -216,6 +185,7 @@ class BookingStatusSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         instance: Booking | None = self.instance
         new_status = attrs.get('status')
+        has_reason = 'cancellation_reason' in attrs
         reason = attrs.get('cancellation_reason', '').strip()
 
         if instance is not None and new_status and new_status != instance.status:
@@ -230,8 +200,15 @@ class BookingStatusSerializer(serializers.ModelSerializer):
                     }
                 )
 
+        if new_status == BookingStatus.COMPLETED and instance and instance.end_date:
+            if timezone.localdate() < instance.end_date:
+                raise serializers.ValidationError(
+                    {'status': 'Booking cannot be marked as completed before the check-out date.'}
+                )
+
         if new_status == BookingStatus.CANCELLED:
-            if not reason and not (instance and instance.cancellation_reason):
+            effective_reason = reason if has_reason else (instance.cancellation_reason if instance else '')
+            if not effective_reason:
                 raise serializers.ValidationError(
                     {'cancellation_reason': 'Cancellation reason is required when cancelling a booking.'}
                 )
@@ -242,7 +219,11 @@ class BookingStatusSerializer(serializers.ModelSerializer):
                         {'status': 'Booking can only be cancelled at least 2 days before check-in.'}
                     )
 
-        attrs['cancellation_reason'] = reason
+        if has_reason:
+            attrs['cancellation_reason'] = reason
         return attrs
 
-
+    def update(self, instance: Booking, validated_data):
+        if validated_data.get('status') == BookingStatus.CANCELLED and instance.cancelled_at is None:
+            validated_data['cancelled_at'] = timezone.now()
+        return super().update(instance, validated_data)

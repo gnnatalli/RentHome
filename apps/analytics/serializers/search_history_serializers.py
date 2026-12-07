@@ -1,4 +1,3 @@
-from django.contrib.auth import authenticate
 from rest_framework import serializers
 
 from apps.analytics.models import SearchHistory
@@ -43,7 +42,7 @@ class SearchHistoryCreateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'user', 'created_at']
 
-    def validate(self, value: str) -> str:
+    def validate_query(self, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
             raise serializers.ValidationError('Search query cannot be blank.')

@@ -1,8 +1,7 @@
+from django.db import IntegrityError
 from django.db.models import Avg
 from rest_framework import serializers
 
-from apps.listings.choices import ListingType
-from apps.listings.constants import MAX_ROOMS, MAX_ROOMS, MIN_PRICE, MIN_ROOMS
 from apps.listings.models import Listing
 
 
@@ -28,19 +27,7 @@ class ListingListSerializer(serializers.ModelSerializer):
             'is_active',
             'created_at',
         ]
-        read_only_fields = [
-            'id',
-            'owner',
-            'owner_email',
-            'title',
-            'city',
-            'price',
-            'rooms',
-            'listing_type',
-            'listing_type_display',
-            'is_active',
-            'created_at',
-        ]
+        read_only_fields = fields
 
 
 class ListingDetailSerializer(serializers.ModelSerializer):
@@ -88,7 +75,7 @@ class ListingDetailSerializer(serializers.ModelSerializer):
             'listing_type',
             'listing_type_display',
             'average_rating',
-            'reviews_count',
+            'review_count',
             'is_active',
             'created_at',
             'updated_at',
@@ -107,18 +94,6 @@ class ListingDetailSerializer(serializers.ModelSerializer):
 
 
 class ListingCreateSerializer(serializers.ModelSerializer):
-    title = serializers.CharField(trim_whitespace=True, max_length=200)
-    description = serializers.CharField(trim_whitespace=True)
-    city = serializers.CharField(trim_whitespace=True, max_length=100)
-    address = serializers.CharField(trim_whitespace=True, max_length=200)
-    price = serializers.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        min_value=MIN_PRICE,
-    )
-    rooms= serializers.IntegerField(min_value=MIN_ROOMS, max_value=MAX_ROOMS)
-    listing_type = serializers.ChoiceField(choices=ListingType.choices)
-
     class Meta:
         model = Listing
         fields = [
@@ -135,32 +110,26 @@ class ListingCreateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at']
 
-    def validate_title(self, value: str) -> str:
-        if len(value) < 3:
-            raise serializers.ValidationError('Title must be at least 3 characters long.')
-        return value
-
-    def validate_city(self, value: str) -> str:
-        if len(value) < 2:
-            raise serializers.ValidationError('City must be at least 2 characters long.')
-        return value
-
-    def validate_address(self, value: str) -> str:
-        if len(value) < 3:
-            raise serializers.ValidationError('Address must be at least 3 characters long.')
-        return value
-
     def validate(self, attrs):
         city = attrs.get('city')
         address = attrs.get('address')
 
         if city and address:
-            exists = Listing.objects.filter(
-                city__iexact=city,
-                address__iexact=address,
-                is_deleted=False,
-            ).exists()
-            if exists:
+            existing = Listing.all_objects.filter(
+                city__iexact=city.strip(),
+                address__iexact=address.strip(),
+            ).first()
+
+            if existing is not None:
+                if existing.is_deleted:
+                    raise serializers.ValidationError(
+                        {
+                            'address': (
+                                'A listing with this city and address was previously '
+                                'deleted. Please contact support to restore or register it.'
+                            )
+                        }
+                    )
                 raise serializers.ValidationError(
                     {'address': 'A listing with this city and address already exists.'}
                 )
@@ -175,27 +144,20 @@ class ListingCreateSerializer(serializers.ModelSerializer):
         elif 'owner' not in validated_data:
             raise serializers.ValidationError({'owner': 'Authenticated owner is required.'})
 
-        return Listing.objects.create(**validated_data)
+        try:
+            return Listing.objects.create(**validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {
+                    'address': (
+                        'A listing with this city and address already exists '
+                        'or was previously deleted.'
+                    )
+                }
+            ) from exc
 
 
 class ListingUpdateSerializer(serializers.ModelSerializer):
-    title = serializers.CharField(trim_whitespace=True, max_length=200, required=False)
-    description = serializers.CharField(trim_whitespace=True, required=False)
-    city = serializers.CharField(trim_whitespace=True, max_length=100, required=False)
-    address = serializers.CharField(trim_whitespace=True, max_length=200, required=False)
-    price = serializers.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        min_value=MIN_PRICE,
-        required=False,
-    )
-    rooms= serializers.IntegerField(
-        min_value=MIN_ROOMS,
-        max_value=MAX_ROOMS,
-        required=False,
-    )
-    listing_type = serializers.ChoiceField(choices=ListingType, required=False)
-
     class Meta:
         model = Listing
         fields = [
@@ -212,36 +174,44 @@ class ListingUpdateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'updated_at']
 
-    def validate_title(self, value: str) -> str:
-        if len(value) < 3:
-            raise serializers.ValidationError('Title must be at least 3 characters long.')
-        return value
-
-    def validate_city(self, value: str) -> str:
-        if len(value) < 2:
-            raise serializers.ValidationError('City must be at least 2 characters long.')
-        return value
-
-    def validate_address(self, value: str) -> str:
-        if len(value) < 3:
-            raise serializers.ValidationError('Address must be at least 3 characters long.')
-        return value
-
     def validate(self, attrs):
         instance: Listing | None = self.instance
         city = attrs.get('city', instance.city if instance else None)
         address = attrs.get('address', instance.address if instance else None)
 
         if city and address:
-            qs = Listing.objects.filter(
-                city__iexact=city,
-                address__iexact=address,
-                is_deleted=False,
+            qs = Listing.all_objects.filter(
+                city__iexact=city.strip(),
+                address__iexact=address.strip(),
             )
             if instance is not None:
                 qs = qs.exclude(pk=instance.pk)
-            if qs.exists():
+
+            existing = qs.first()
+            if existing is not None:
+                if existing.is_deleted:
+                    raise serializers.ValidationError(
+                        {
+                            'address': (
+                                'A listing with this city and address was previously '
+                                'deleted. Please contact support to restore or register it.'
+                            )
+                        }
+                    )
                 raise serializers.ValidationError(
                     {'address': 'A listing with this city and address already exists.'}
                 )
         return attrs
+
+    def update(self, instance: Listing, validated_data):
+        try:
+            return super().update(instance, validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {
+                    'address': (
+                        'A listing with this city and address already exists '
+                        'or was previously deleted.'
+                    )
+                }
+            ) from exc

@@ -36,19 +36,27 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         password = attrs.get('password')
-        password_confirm = attrs.get('password_confirm', None)
+        password_confirm = attrs.pop('password_confirm', None)
 
         if password != password_confirm:
             raise serializers.ValidationError({'password_confirm': 'Passwords do not match.'})
 
+        candidate_user = User(
+            email=attrs.get('email', ''),
+            username=attrs.get('username', ''),
+            first_name=attrs.get('first_name', ''),
+            last_name=attrs.get('last_name', ''),
+        )
+
         try:
-            validate_password(password)
+            validate_password(password, user=candidate_user)
         except DjangoValidationError as exc:
             raise serializers.ValidationError({'password': list(exc.messages)})
 
         return attrs
 
     def create(self, validated_data):
+        validated_data.pop('password_confirm', None)
         email = validated_data.pop('email')
         username = validated_data.pop('username')
         password = validated_data.pop('password')
@@ -57,8 +65,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             email=email,
             username=username,
             password=password,
-            **validated_data
-
+            **validated_data,
         )
 
 

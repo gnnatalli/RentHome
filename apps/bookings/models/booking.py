@@ -1,12 +1,10 @@
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.bookings.choices import BookingStatus
-from apps.bookings.constants.booking_constants import ALLOWED_STATUS_TRANSITIONS
 from apps.listings.models import Listing
 
 
@@ -91,37 +89,9 @@ class Booking(models.Model):
             ),
         ]
 
-    def clean(self) -> None:
-        super().clean()
-        errors = {}
-
-        if self.start_date and self.end_date and self.end_date <= self.start_date:
-            errors['end_date'] = 'Check-out date must be later than check-in date.'
-
-        if not self.pk and self.start_date and self.start_date < timezone.localdate():
-            errors['start_date'] = 'Check-in date cannot be in the past.'
-
-        if self.pk:
-            previous = (
-                Booking.objects.filter(pk=self.pk)
-                .values('status', 'cancelled_at')
-                .first()
-            )
-            if previous and previous['status'] != self.status:
-                allowed_targets = ALLOWED_STATUS_TRANSITIONS.get(previous['status'], set())
-                if self.status not in allowed_targets:
-                    errors['status'] = (
-                        f"Cannot transition booking status from "
-                        f"'{previous['status']}' to '{self.status}'."
-                    )
-
-        if errors:
-            raise ValidationError(errors)
-
     def save(self, *args, **kwargs):
         if self.status == BookingStatus.CANCELLED and self.cancelled_at is None:
             self.cancelled_at = timezone.now()
-        self.full_clean()
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:

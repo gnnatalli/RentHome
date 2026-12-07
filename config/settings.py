@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'apps.bookings.apps.BookingsConfig',
     'apps.reviews.apps.ReviewsConfig',
     'apps.analytics.apps.AnalyticsConfig',
+    'apps.core.apps.CoreConfig',
 ]
 
 MIDDLEWARE = [

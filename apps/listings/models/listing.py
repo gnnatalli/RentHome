@@ -1,46 +1,52 @@
 from django.conf import settings
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
 from apps.listings.choices import ListingType
-from apps.listings.constants import MAX_ROOMS, MIN_ROOMS, MIN_PRICE
+from apps.listings.constants import MAX_ROOMS, MIN_PRICE, MIN_ROOMS
+
+
+
+class ActiveListingManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(is_deleted=False)
 
 
 class Listing(models.Model):
-
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name='listings',
-        verbose_name='Owner'
+        verbose_name='Owner',
     )
 
     title = models.CharField(
         max_length=200,
-        verbose_name='Title'
+        verbose_name='Title',
     )
 
     description = models.TextField(
-        verbose_name='Description'
+        validators=[MaxLengthValidator(2000)],
+        verbose_name='Description',
     )
 
     city = models.CharField(
         max_length=100,
-        verbose_name='City'
+        verbose_name='City',
     )
 
     address = models.CharField(
         max_length=255,
-        verbose_name='Address'
+        verbose_name='Address',
     )
 
     price = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         validators=[MinValueValidator(MIN_PRICE)],
-        verbose_name='Price per night'
+        verbose_name='Price per night',
     )
 
     rooms = models.PositiveSmallIntegerField(
@@ -48,40 +54,43 @@ class Listing(models.Model):
             MinValueValidator(MIN_ROOMS),
             MaxValueValidator(MAX_ROOMS),
         ],
-        verbose_name='Number of rooms'
+        verbose_name='Number of rooms',
     )
 
     listing_type = models.CharField(
         max_length=20,
         choices=ListingType,
-        verbose_name='Listing type'
+        verbose_name='Listing type',
     )
 
     is_active = models.BooleanField(
         default=True,
-        verbose_name='Is active'
+        verbose_name='Is active',
     )
 
     is_deleted = models.BooleanField(
         default=False,
-        verbose_name='Is deleted'
+        verbose_name='Is deleted',
     )
 
     deleted_at = models.DateTimeField(
         null=True,
         blank=True,
-        verbose_name='Deleted at'
+        verbose_name='Deleted at',
     )
 
     created_at = models.DateTimeField(
         auto_now_add=True,
-        verbose_name='Created at'
+        verbose_name='Created at',
     )
 
     updated_at = models.DateTimeField(
         auto_now=True,
-        verbose_name='Updated at'
+        verbose_name='Updated at',
     )
+
+    objects = ActiveListingManager()
+    all_objects = models.Manager()
 
     class Meta:
         db_table = 'listings'
@@ -91,20 +100,21 @@ class Listing(models.Model):
         indexes = [
             models.Index(
                 fields=['city', 'is_active', 'is_deleted'],
-                name='idx_listing_city_active'),
+                name='idx_listing_city_active',
+            ),
             models.Index(
                 fields=['listing_type', 'price'],
-                name='idx_listing_type_price'
-            )
+                name='idx_listing_type_price',
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
                 fields=['city', 'address'],
-                name='uq_listing_city_address'
+                name='uq_listing_city_address',
             ),
             models.CheckConstraint(
                 condition=Q(price__gt=0),
-                name='chk_listing_price_positive'
+                name='chk_listing_price_positive',
             ),
             models.CheckConstraint(
                 condition=Q(rooms__gte=MIN_ROOMS) & Q(rooms__lte=MAX_ROOMS),
